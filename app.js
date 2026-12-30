@@ -89,20 +89,18 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();else
 // ---- making a report
 const panel=n=>{for(const i of['ask','after','all'])$(i).hidden=i!=n;$('sheet').scrollTop=0;say('')};
 const count=()=>{$('open').textContent=reps.length?`Reports (${reps.length})`:'Reports'};
-const outcome=()=>{const j=judge(cur);$('at').textContent=cur.seen?'Saved: you can see it':'Saved: you can’t see it';$('ad').textContent=WORD[j.v]+'.'};
 const report=async seen=>{if(busy||!fix)return;busy=true;place();say('');
  try{if(Date.now()-fix.t>10000){say('Checking your position.');await new Promise((y,n)=>navigator.geolocation.getCurrentPosition(p=>{got(p);y()},n,{enableHighAccuracy:true,maximumAge:3000,timeout:20000}))}
   if(fix.acc>500)throw Error('rough');
   cur={id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),t:new Date().toISOString(),seen,la:fix.la,lo:fix.lo,acc:fix.acc,alt:fix.alt,e:fix.e,n:fix.n,tags:[],note:''};
-  reps.push(cur);if(!keep()){reps.pop();return}navigator.storage?.persist?.();
-  panel('after');$('note').value='';$('tags').replaceChildren(...TAGS.filter((t,i)=>seen?i!=2&&i!=3:i!=4).map(t=>{const b=document.createElement('button');b.textContent=t;b.setAttribute('aria-pressed','false');b.onclick=()=>{const on=!cur.tags.includes(t);cur.tags=on?[...cur.tags,t]:cur.tags.filter(x=>x!=t);b.setAttribute('aria-pressed',on);keep();outcome()};return b}));outcome();count()}
+  panel('after');$('at').textContent=seen?'You can see it':'You can’t see it';$('ad').textContent=`Not saved yet. Position good to about ${Math.max(1,Math.round(cur.acc))} m.`;$('note').value='';$('tags').replaceChildren(...TAGS.filter((t,i)=>seen?i!=2&&i!=3:i!=4).map(t=>{const b=document.createElement('button');b.textContent=t;b.setAttribute('aria-pressed','false');b.onclick=()=>{const on=!cur.tags.includes(t);cur.tags=on?[...cur.tags,t]:cur.tags.filter(x=>x!=t);b.setAttribute('aria-pressed',on)};return b}))}
  catch(e){console.error(e);say('Your position is out of date and GPS did not answer, so nothing was saved. Try again in the open.')}
  finally{busy=false;place()}};
 $('yes').onclick=()=>report(true);$('no').onclick=()=>report(false);
-$('note').oninput=()=>{cur.note=$('note').value.trim();keep()};
-$('done').onclick=()=>panel('ask');
+$('note').oninput=()=>{cur.note=$('note').value.trim()};
+$('done').onclick=()=>{if(!cur)return;reps.push(cur);if(!keep()){reps.pop();return}navigator.storage?.persist?.();const v=WORD[judge(cur).v];cur=null;count();go();panel('ask');say(`Report saved. ${v}.`)};
+$('undo').onclick=()=>{cur=null;panel('ask');say('Cancelled. Nothing was saved.')};
 const remove=r=>{const i=reps.indexOf(r);reps.splice(i,1);keep();count();go();const b=document.createElement('button');b.textContent='Put it back';b.onclick=()=>{reps.splice(i,0,r);keep();count();go();say('');if(!$('all').hidden)listAll()};return b};
-$('undo').onclick=()=>{const b=remove(cur);panel('ask');$('msg').append('Report removed. ',b)};
 
 // ---- list and sending
 const when=t=>new Date(t).toLocaleString(undefined,{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
@@ -124,7 +122,7 @@ const get=async(u,t)=>{const r=await fetch(u);if(!r.ok)throw Error(u+' '+r.statu
 const bytes=async(u,n)=>{const i=await img(await get(u,'blob')),e=document.createElement('canvas');e.width=e.height=n;const x=e.getContext('2d',{willReadFrequently:true});x.drawImage(i,0,0);const q=x.getImageData(0,0,n,n).data,o=new Uint8Array(n*n);for(let j=0;j<o.length;j++)o[j]=q[j*4];e.width=0;i.close();return o};
 (async()=>{try{const[m,r,geo]=await Promise.all([get('map.json','json'),get('relief.jpg','blob'),get('geo.json','json')]);G=geo;place();rel=await img(r);const t=[];for(const i of['00','01','10','11'])t.push(await bytes(`view-${i}.png`,TS));raw=t;colours();paint();M=m;size();place();go();$('load').textContent='Loading close-up';
   try{const[nm,nr]=await Promise.all([get('near.json','json'),get('near-relief.jpg','blob')]),o=await bytes('near-view.png',nm.n);near={m:nm,raw:o,rel:await img(nr)};paintNear();go();$('load').remove()}catch(e){console.error(e);$('load').textContent='The close-up near the cathedral did not load.'}
-  if(!$('all').hidden)listAll();if(!$('after').hidden)outcome()}
+  if(!$('all').hidden)listAll()}
  catch(e){console.error(e);$('load').textContent='The map did not load. Reload the page to try again.'}
  navigator.serviceWorker?.register('sw.js').catch(e=>console.error(e))})();
 navigator.permissions?.query({name:'geolocation'}).then(p=>{if(p.state=='granted'&&watch==null)gps()}).catch(()=>{});
