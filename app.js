@@ -1,6 +1,6 @@
 'use strict';{
-const $=i=>document.getElementById(i),c=$('c'),g=c.getContext('2d'),TS=2014,PX=24,RM=1609.344,LIM=48280,KEY='cathedral-sightings-v1',F='system-ui,sans-serif';
-let M,G,raw=[],lay=[],rel,near=null,W=0,H=0,k=.01,cx=0,cy=0,col={},queued=0,show=true,follow=true,fix=null,watch=null,cur=null,fitted=false,busy=false;
+const $=i=>document.getElementById(i),c=$('c'),g=c.getContext('2d'),TS=2014,PX=24,RM=1609.344,NR=2*RM,LIM=48280,KEY='cathedral-sightings-v1',F='system-ui,sans-serif';
+let M,G,raw=[],lay=[],rel,near=null,nearFailed=false,W=0,H=0,k=.01,cx=0,cy=0,col={},queued=0,show=true,follow=true,fix=null,watch=null,cur=null,fitted=false,busy=false;
 const TAGS=['Haze or poor light','Not at ground level','Trees in the way','Buildings in the way','Only just visible'];
 
 // ---- reports, kept on the phone
@@ -11,18 +11,19 @@ const say=t=>{$('msg').textContent=t};
 // ---- positions: GPS latitude/longitude to metres from the tower (fitted to the OSTN15 national grid transform)
 const toMap=(la,lo)=>{const a=lo-G.lon0,b=la-G.lat0;let e=0,n=0,q=0;for(let i=0;i<5;i++)for(let j=0;j<5-i;j++){const t=a**i*b**j;e+=G.e[q]*t;n+=G.n[q++]*t}return[e,n]};
 const wide=(e,n)=>{const q=Math.floor((e-M.x0)/PX),r=Math.floor((M.y1-n)/PX);return q<0||r<0||q>=2*TS||r>=2*TS?255:raw[(r>=TS?2:0)+(q>=TS?1:0)][(r%TS)*TS+q%TS]};
-const fine=(e,n)=>!near||Math.hypot(e,n)>RM?255:near.raw[Math.floor(near.m.y1-n)*near.m.n+Math.floor(e-near.m.x0)];
+// 1 m squares within NR of the tower; undefined while that tile is still loading
+const fine=(e,n)=>{if(!near||Math.hypot(e,n)>NR)return 255;const t=near.m.t,x=Math.floor(e-near.m.x0),y=Math.floor(near.m.y1-n);return near.tiles[Math.floor(y/t)*4+Math.floor(x/t)].raw?.[(y%t)*t+x%t]};
 // What the map says inside the GPS accuracy circle, for someone standing on the ground.
 // any/most: % of the circle's squares with a view from somewhere / from most of the square.
 const predict=(e,n,acc)=>{const none={says:'unknown',any:null,most:null,detail:''};if(!M||!(acc<=500)||Math.hypot(e,n)>LIM)return none;
- const isNear=Math.hypot(e,n)<=RM;if(isNear&&!near)return none;
+ const isNear=Math.hypot(e,n)<=NR,wait={...none,says:'loading'};if(isNear&&!near)return nearFailed?none:wait;let miss=0;
  const r=Math.max(acc,isNear?2:1),st=isNear?Math.max(1,r/40):Math.min(8,Math.max(1,r/3));let a=0,b=0,t=0;
- const add=(x,y)=>{const u=isNear?fine(x,y):wide(x,y);if(u==255||isNear&&u&16)return;t++;if(isNear){if(!(u&15)){a++;b++}}else{if(!(u>>4))a++;if(!(u&15))b++}};
+ const add=(x,y)=>{const u=isNear?fine(x,y):wide(x,y);if(u===undefined){miss++;return}if(u==255||isNear&&u&16)return;t++;if(isNear){if(!(u&15)){a++;b++}}else{if(!(u>>4))a++;if(!(u&15))b++}};
  for(let x=-Math.floor(r/st)*st;x<=r;x+=st)for(let y=-Math.floor(r/st)*st;y<=r;y+=st)if(x*x+y*y<=r*r)add(e+x,n+y);
- if(!t)return none;const any=100*a/t,most=100*b/t;return{says:most>=95?'yes':any<=5?'no':'mixed',any:Math.round(any),most:Math.round(most),detail:isNear?'1 m':'24 m'}};
-const judge=r=>{const p=predict(r.e,r.n,r.acc);let v=p.says=='mixed'?'edge':p.says=='unknown'?'unknown':(p.says=='yes')==r.seen?'right':'wrong';
+ if(miss)return nearFailed?none:wait;if(!t)return none;const any=100*a/t,most=100*b/t;return{says:most>=95?'yes':any<=5?'no':'mixed',any:Math.round(any),most:Math.round(most),detail:isNear?'1 m':'24 m'}};
+const judge=r=>{const p=predict(r.e,r.n,r.acc);let v=p.says=='mixed'?'edge':p.says=='unknown'||p.says=='loading'?p.says:(p.says=='yes')==r.seen?'right':'wrong';
  if(r.tags.includes(TAGS[1])||!r.seen&&r.tags.includes(TAGS[0]))v='excluded';return{...p,v}};
-const WORD={right:'Map was right',wrong:'Map was wrong',edge:'Map says parts of this area have a view, so this can’t settle it',unknown:'No map prediction here',excluded:'Not counted, because of the conditions'};
+const WORD={right:'Map was right',wrong:'Map was wrong',edge:'Map says parts of this area have a view, so this can’t settle it',unknown:'No map prediction here',loading:'The map here is still loading, so check it later under Reports',excluded:'Not counted, because of the conditions'};
 
 // ---- drawing
 const css=n=>{const e=document.createElement('i');e.style.color=`var(--${n})`;document.body.append(e);const v=getComputedStyle(e).color;e.remove();return v};
@@ -31,19 +32,28 @@ const mips=(r,n,f)=>{const L=[0,1,2,3].map(s=>{const e=document.createElement('c
 const lut=f=>{const p=col.rgb,o=new Uint32Array(256);for(let i=0;i<256;i++)o[i]=(f(i)<<24|p[2]<<16|p[1]<<8|p[0])>>>0;return o};
 const free=L=>L.forEach(e=>{e.width=e.height=0});
 const paint=()=>{lay.forEach(free);const f=lut(i=>!(i&15)?225:!(i>>4)?95:0);lay=raw.map(r=>mips(r,TS,f))};
-const paintNear=()=>{if(near){if(near.lay)free(near.lay);near.lay=mips(near.raw,near.m.n,lut(i=>!(i&15)?215:0))}};
+// Close-up tiles: a quarter-size copy of each stays in memory; sharper copies are made when in view and dropped when not.
+const shrink=(src,s)=>{const e=document.createElement('canvas');e.width=e.height=near.m.t/s;const x=e.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(src,0,0,e.width,e.height);return e};
+const nearView=(q,s)=>{const t=near.m.t,e=near.scratch??=document.createElement('canvas');if(!e.width||e.width!=t)e.width=e.height=t;const x=e.getContext('2d'),d=x.createImageData(t,t),o=new Uint32Array(d.data.buffer),f=near.lut;for(let j=0;j<o.length;j++)o[j]=f[q.raw[j]];x.putImageData(d,0,0);return shrink(e,s)};
+const nearRelief=async(q,s)=>{const i=await img(q.blob),e=shrink(i,s);i.close();return e};
+let making=false,nearDone=false;const sharpen=async()=>{if(making)return;making=true;try{for(;;){const w=near.want.find(([q,s])=>q.raw&&!q.lv[s]);if(!w)break;const[q,s]=w,ver=near.ver,rl=await nearRelief(q,s);if(ver!=near.ver){free([rl]);continue}q.lv[s]={v:nearView(q,s),r:rl};
+  let sum=0;for(const u of near.tiles)for(const z of[1,2])if(u.lv[z]){sum+=1/z/z;if(sum>6&&!near.want.some(([a,b])=>a==u&&b==z)){free([u.lv[z].v,u.lv[z].r]);delete u.lv[z];sum-=1/z/z}}
+  go();await new Promise(requestAnimationFrame)}}catch(e){console.error(e)}making=false};
+const paintNear=()=>{if(!near)return;near.ver++;near.lut=lut(i=>!(i&15)?215:0);for(const q of near.tiles){for(const z of[1,2])if(q.lv[z]){free([q.lv[z].v,q.lv[z].r]);delete q.lv[z]}if(q.lv[4]){free([q.lv[4].v]);q.lv[4].v=nearView(q,4)}}};
 const X=e=>W/2+(e-cx)*k,Y=n=>H/2-(n-cy)*k;
 const path=(ls,u)=>{g.beginPath();for(const l of ls)for(let i=0;i<l.length;i+=2)g[i?'lineTo':'moveTo'](X(l[i]*u),Y(l[i+1]*u))},lines=(ls,u)=>{path(ls,u);g.stroke()};
 const circ=(x,y,r)=>{g.beginPath();g.arc(x,y,r,0,7)};
 const text=(s,x,y,f,q)=>{g.font=f;g.lineWidth=4;g.lineJoin='round';g.strokeStyle=col.halo;g.strokeText(s,x,y);g.fillStyle=q;g.fillText(s,x,y)};
 const mark=r=>{const x=X(r.e),y=Y(r.n);if(x<-20||y<-20||x>W+20||y>H+20)return;circ(x,y,10);g.fillStyle=r.seen?col.yes:col.halo;g.fill();g.strokeStyle=r.seen?col.halo:col.no;g.lineWidth=2.5;g.stroke();g.beginPath();if(r.seen){g.moveTo(x-4.5,y);g.lineTo(x-1,y+4);g.lineTo(x+5,y-4)}else{g.moveTo(x-4,y-4);g.lineTo(x+4,y+4);g.moveTo(x+4,y-4);g.lineTo(x-4,y+4)}g.stroke()};
-const draw=()=>{queued=0;if(!M||!W)return;const d=devicePixelRatio||1,on=near&&k>.06&&Math.hypot(Math.max(0,Math.abs(X(0)-W/2)-W/2),Math.max(0,Math.abs(Y(0)-H/2)-H/2))<RM*k;
+const draw=()=>{queued=0;if(!M||!W)return;const d=devicePixelRatio||1,on=near&&k>.06&&Math.hypot(Math.max(0,Math.abs(X(0)-W/2)-W/2),Math.max(0,Math.abs(Y(0)-H/2)-H/2))<NR*k;
  g.setTransform(d,0,0,d,0,0);g.globalAlpha=1;g.fillStyle=col.land;g.fillRect(0,0,W,H);g.imageSmoothingEnabled=true;
  g.save();circ(X(0),Y(0),LIM*k);g.clip();g.globalCompositeOperation='multiply';g.drawImage(rel,X(M.x0),Y(M.y1),2013*48*k,2013*48*k);g.restore();
  if(show){const s=Math.max(0,Math.min(3,Math.floor(Math.log2(1/(k*PX*d))))),z=TS*PX*k;g.imageSmoothingEnabled=k*PX*d<1.5;lay.forEach((L,i)=>{const x=X(M.x0+(i%2)*TS*PX),y=Y(M.y1-(i>>1)*TS*PX);if(x<W&&y<H&&x+z>0&&y+z>0)g.drawImage(L[s],x,y,z,z)})}
- if(on){const m=near.m,z=m.n*k,q=Math.max(0,Math.min(3,Math.floor(Math.log2(1/(k*d)))));g.save();circ(X(0),Y(0),RM*k);g.clip();g.fillStyle=col.near;g.fillRect(0,0,W,H);g.fillStyle=g.strokeStyle=col.water;g.globalAlpha=.55;path(m.wpoly,1);g.fill();g.globalAlpha=1;g.lineWidth=1.5;lines(m.wline,1);
-  if(show){g.imageSmoothingEnabled=k*d<2;g.drawImage(near.lay[q],X(m.x0),Y(m.y1),z,z)}g.globalCompositeOperation='multiply';g.imageSmoothingEnabled=true;g.drawImage(near.rel,X(m.x0),Y(m.y1),z,z);g.restore();
-  g.save();g.beginPath();g.rect(0,0,W,H);g.arc(X(0),Y(0),RM*k,0,7);g.clip('evenodd')}
+ if(on){const m=near.m,lev=k*d>.9?1:k*d>.35?2:4,px=v=>Math.round(v*d)/d,vis=[];for(const q of near.tiles){const x=px(X(m.x0+q.j*m.t)),y=px(Y(m.y1-q.i*m.t)),x2=px(X(m.x0+(q.j+1)*m.t)),y2=px(Y(m.y1-(q.i+1)*m.t));if(x<W&&y<H&&x2>0&&y2>0){const L=q.lv[lev]||q.lv[2]||q.lv[1]||q.lv[4];vis.push([q,L,x,y,x2-x,y2-y])}}
+  near.want=lev<4?vis.map(v=>[v[0],lev]):[];if(near.want.some(([q,s])=>q.raw&&!q.lv[s]))sharpen();
+  g.save();circ(X(0),Y(0),NR*k);g.clip();g.fillStyle=col.near;g.fillRect(0,0,W,H);g.fillStyle=g.strokeStyle=col.water;g.globalAlpha=.55;path(m.wpoly,1);g.fill();g.globalAlpha=1;g.lineWidth=1.5;lines(m.wline,1);
+  if(show){g.imageSmoothingEnabled=k*d<2;for(const[,L,...b]of vis)if(L)g.drawImage(L.v,...b)}g.globalCompositeOperation='multiply';g.imageSmoothingEnabled=true;for(const[,L,...b]of vis)if(L)g.drawImage(L.r,...b);g.restore();
+  g.save();g.beginPath();g.rect(0,0,W,H);g.arc(X(0),Y(0),NR*k,0,7);g.clip('evenodd')}
  g.lineCap=g.lineJoin='round';g.strokeStyle=col.water;g.lineWidth=k>.02?2:1.1;lines(M.water,10);
  g.strokeStyle=col.road;for(const[t,,l]of M.roads){if(t=='p'&&k<.009)continue;g.lineWidth=t=='p'?1:k>.02?2.6:1.5;g.globalAlpha=.75;lines(l,10)}g.globalAlpha=1;
  if(on){g.restore();g.strokeStyle=col.road;g.globalAlpha=.75;for(const[t,,l]of near.m.roads){if(t==2||t==1&&k<.25)continue;g.lineWidth=t?1:1.8;lines(l,1)}g.globalAlpha=1}
@@ -54,7 +64,7 @@ const draw=()=>{queued=0;if(!M||!W)return;const d=devicePixelRatio||1,on=near&&k
  g.textBaseline='middle';g.textAlign='left';
  if(k<.25){g.fillStyle=col.ink;g.fillRect(tx-7,ty-3,14,9);g.fillRect(tx-3,ty-13,6,10);box.push([tx-9,ty-15,18,22])}else{g.strokeStyle=col.halo;g.lineWidth=5;circ(X(-8),Y(-6),14*k);g.stroke();g.strokeStyle=col.ink;g.lineWidth=2.5;g.stroke()}
  if(room(tx+10,ty-9,76,18))text(k<.25?'Lincoln':'Cathedral',tx+12,ty,'600 16px '+F,col.ink);
- const spots=on&&k>.18?[...near.m.places,...M.places]:M.places;for(const[n,r,e,m]of spots){if(!r||r==1&&k<.0045||r==2&&k<.016||r==3&&k<.04||r<4&&on&&k>.18&&Math.hypot(e,m)*10<RM)continue;const x=X(e*10),y=Y(m*10);if(x<0||y<0||x>W||y>H)continue;const f=`${r<2?600:400} 14px ${F}`;g.font=f;if(!room(x+4,y-9,g.measureText(n).width+4,18))continue;g.fillStyle=col.ink;circ(x,y,2);g.fill();text(n,x+6,y,f,col.ink)}
+ const spots=on&&k>.18?[...near.m.places,...M.places]:M.places;for(const[n,r,e,m]of spots){if(!r||r==1&&k<.0045||r==2&&k<.016||r==3&&k<.04||r<4&&on&&k>.18&&Math.hypot(e,m)*10<NR)continue;const x=X(e*10),y=Y(m*10);if(x<0||y<0||x>W||y>H)continue;const f=`${r<2?600:400} 14px ${F}`;g.font=f;if(!room(x+4,y-9,g.measureText(n).width+4,18))continue;g.fillStyle=col.ink;circ(x,y,2);g.fill();text(n,x+6,y,f,col.ink)}
  if(on&&k>.5){g.textAlign='center';const f='600 13px '+F;g.font=f;for(const[,n,l]of near.m.roads){if(!n)continue;const w=g.measureText(n).width;for(const p of l){let len=0,b=0;for(let i=2;i<p.length;i+=2){const q=Math.hypot(p[i]-p[i-2],p[i+1]-p[i-1]);if(q>len){len=q;b=i}}if(len*k<w*.6)continue;const x=X((p[b]+p[b-2])/2),y=Y((p[b+1]+p[b-1])/2);let a=Math.atan2(p[b-1]-p[b+1],p[b]-p[b-2]);if(a>Math.PI/2)a-=Math.PI;if(a<-Math.PI/2)a+=Math.PI;const bw=Math.abs(Math.cos(a))*w+14,bh=Math.abs(Math.sin(a))*w+14;if(!room(x-bw/2,y-bh/2,bw,bh))continue;g.save();g.translate(x,y);g.rotate(a);text(n,0,0,f,col.road);g.restore();break}}g.textAlign='left'}
  reps.forEach(mark);
  if(fix?.e!=null){const x=X(fix.e),y=Y(fix.n);g.globalAlpha=.16;g.fillStyle=col.me;circ(x,y,fix.acc*k);g.fill();g.globalAlpha=1;g.strokeStyle=col.me;g.lineWidth=1.5;g.stroke();circ(x,y,8);g.fill();g.strokeStyle=col.halo;g.lineWidth=3;g.stroke()}
@@ -75,7 +85,7 @@ c.addEventListener('wheel',e=>{e.preventDefault();zoom(Math.exp(-e.deltaY*.0016)
 // ---- GPS
 const miles=(e,n)=>{const m=Math.hypot(e,n);return m<480?Math.round(m)+' m':(m/RM).toFixed(1)+' miles'};
 const facing=(e,n)=>['north','north-east','east','south-east','south','south-west','west','north-west'][Math.round(((Math.atan2(-e,-n)*180/Math.PI+360)%360)/45)%8];
-const place=()=>{if(!fix||!G)return;[fix.e,fix.n]=toMap(fix.la,fix.lo);if(follow){if(k<.05)k=Math.hypot(fix.e,fix.n)<RM?1:.25;cx=fix.e;cy=fix.n;lim()}
+const place=()=>{if(!fix||!G)return;[fix.e,fix.n]=toMap(fix.la,fix.lo);if(follow){if(k<.05)k=Math.hypot(fix.e,fix.n)<NR?1:.25;cx=fix.e;cy=fix.n;lim()}
  const out=Math.hypot(fix.e,fix.n)>LIM;$('btns').hidden=false;$('start').hidden=true;
  $('pos').textContent=(fix.acc>500?`Your position is only known to about ${miles(fix.acc,0)}. Allow precise location for this site, or wait outdoors for GPS.`:`GPS is good to about ${Math.max(1,Math.round(fix.acc))} m. The cathedral is ${miles(fix.e,fix.n)} away, to the ${facing(fix.e,fix.n)}.`)+(out?' You are outside the 30-mile map.':'');
  $('yes').disabled=$('no').disabled=busy||fix.acc>500;go()};
@@ -104,13 +114,13 @@ const remove=r=>{const i=reps.indexOf(r);reps.splice(i,1);keep();count();go();co
 
 // ---- list and sending
 const when=t=>new Date(t).toLocaleString(undefined,{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
-const listAll=()=>{const n={right:0,wrong:0,edge:0,unknown:0,excluded:0},js=new Map(reps.map(r=>[r,judge(r)]));for(const j of js.values())n[j.v]++;const ok=n.right+n.wrong,rest=reps.length-ok;
+const listAll=()=>{const n={right:0,wrong:0,edge:0,unknown:0,loading:0,excluded:0},js=new Map(reps.map(r=>[r,judge(r)]));for(const j of js.values())n[j.v]++;const ok=n.right+n.wrong,rest=reps.length-ok;
  $('sum').textContent=!reps.length?'None yet. Stand somewhere, turn on GPS and press a button.':`${ok?`The map was right in ${n.right} of ${ok} clear ${ok==1?'case':'cases'}.`:'No clear cases yet.'}${rest?` ${rest} ${rest==1?'report doesn’t':'reports don’t'} settle it either way.`:''}`;$('send').disabled=!reps.length;
  $('list').replaceChildren(...[...reps].reverse().map(r=>{const l=document.createElement('li'),d=document.createElement('div'),b=document.createElement('b'),s=document.createElement('span'),x=document.createElement('button');b.textContent=r.seen?'✓ Could see it':'✕ Couldn’t see it';s.className='s';s.textContent=[when(r.t),`within ${Math.max(1,Math.round(r.acc))} m`,WORD[js.get(r).v],...r.tags,r.note].filter(Boolean).join(' · ');x.textContent='Remove';x.setAttribute('aria-label','Remove report from '+when(r.t));x.onclick=()=>{const u=remove(r);listAll();say('Report removed. ');$('msg').append(u)};d.append(b,s);l.append(d,x);return l}))};
 $('open').onclick=()=>{panel('all');listAll()};$('back').onclick=()=>panel('ask');
 const csv=()=>{const q=v=>v==null?'':/[",\n\r]/.test(v=String(v))?`"${v.replace(/"/g,'""')}"`:v,H=['id','time_utc','seen','latitude','longitude','accuracy_m','altitude_m','east_of_tower_m','north_of_tower_m','map_says','map_any_view_pct','map_most_view_pct','map_detail','result','conditions','note'];
  return[H,...reps.map(r=>{const j=judge(r);return[r.id,r.t,r.seen?'yes':'no',r.la.toFixed(7),r.lo.toFixed(7),r.acc.toFixed(1),r.alt==null?'':r.alt.toFixed(1),r.e.toFixed(1),r.n.toFixed(1),j.says,j.any,j.most,j.detail,j.v,r.tags.join('; '),r.note]})].map(l=>l.map(q).join(',')).join('\r\n')+'\r\n'};
-$('send').onclick=async()=>{const f=new File([csv()],`cathedral-sightings-${new Date().toISOString().slice(0,10)}.csv`,{type:'text/csv'});
+$('send').onclick=async()=>{if(!nearDone){say('The map is still loading. Try again in a moment.');return}const f=new File([csv()],`cathedral-sightings-${new Date().toISOString().slice(0,10)}.csv`,{type:'text/csv'});
  if(matchMedia('(pointer:coarse)').matches&&navigator.canShare?.({files:[f]})){try{await navigator.share({files:[f]});return}catch(e){if(e.name=='AbortError')return;console.error(e)}}
  const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),6e4);say('Saved to your downloads.')};
 
@@ -121,7 +131,10 @@ matchMedia('(prefers-color-scheme:dark)').addEventListener('change',()=>{colours
 const get=async(u,t)=>{const r=await fetch(u);if(!r.ok)throw Error(u+' '+r.status);return r[t]()},img=b=>createImageBitmap(b,{colorSpaceConversion:'none',premultiplyAlpha:'none'});
 const bytes=async(u,n)=>{const i=await img(await get(u,'blob')),e=document.createElement('canvas');e.width=e.height=n;const x=e.getContext('2d',{willReadFrequently:true});x.drawImage(i,0,0);const q=x.getImageData(0,0,n,n).data,o=new Uint8Array(n*n);for(let j=0;j<o.length;j++)o[j]=q[j*4];e.width=0;i.close();return o};
 (async()=>{try{const[m,r,geo]=await Promise.all([get('map.json','json'),get('relief.jpg','blob'),get('geo.json','json')]);G=geo;place();rel=await img(r);const t=[];for(const i of['00','01','10','11'])t.push(await bytes(`view-${i}.png`,TS));raw=t;colours();paint();M=m;size();place();go();$('load').textContent='Loading close-up';
-  try{const[nm,nr]=await Promise.all([get('near.json','json'),get('near-relief.jpg','blob')]),o=await bytes('near-view.png',nm.n);near={m:nm,raw:o,rel:await img(nr)};paintNear();go();$('load').remove()}catch(e){console.error(e);$('load').textContent='The close-up near the cathedral did not load.'}
+  try{const m=await get('near/map.json','json');near={m,want:[],ver:0,lut:null,tiles:[...Array(16).keys()].map(i=>({i:i>>2,j:i%4,lv:{}}))};paintNear();
+   // the tiles nearest to you load first
+   const far=q=>Math.hypot(m.x0+(q.j+.5)*m.t-(fix?.e??0),m.y1-(q.i+.5)*m.t-(fix?.n??0));for(const q of[...near.tiles].sort((a,b)=>far(a)-far(b))){const id=`${q.i}${q.j}`,[o,b]=await Promise.all([bytes(`near/view-${id}.png`,m.t),get(`near/relief-${id}.jpg`,'blob')]);q.blob=b;const rl=await nearRelief(q,4);q.raw=o;q.lv[4]={v:nearView(q,4),r:rl};go()}
+   $('load').remove()}catch(e){console.error(e);nearFailed=true;$('load').textContent='Part of the close-up near the cathedral did not load.'}nearDone=true;
   if(!$('all').hidden)listAll()}
  catch(e){console.error(e);$('load').textContent='The map did not load. Reload the page to try again.'}
  navigator.serviceWorker?.register('sw.js').catch(e=>console.error(e))})();

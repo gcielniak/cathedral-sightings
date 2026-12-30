@@ -1,5 +1,5 @@
 // Keeps the page and map on the phone so reports still work without signal.
-const C='sightings-2',F=['./','app.js','geo.json','map.json','near.json','relief.jpg','near-relief.jpg','near-view.png','view-00.png','view-01.png','view-10.png','view-11.png','icon.png','manifest.webmanifest'];
+const C='sightings-3',F=['./','app.js','geo.json','map.json','near/map.json','relief.jpg','view-00.png','view-01.png','view-10.png','view-11.png','icon.png','manifest.webmanifest',...[0,1,2,3].flatMap(i=>[0,1,2,3].flatMap(j=>[`near/view-${i}${j}.png`,`near/relief-${i}${j}.jpg`]))];
 addEventListener('install',e=>e.waitUntil(caches.open(C).then(c=>c.addAll(F)).then(()=>skipWaiting())));
 addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x.startsWith('sightings-')&&x!=C).map(x=>caches.delete(x)))).then(()=>clients.claim())));
 addEventListener('fetch',e=>{const r=e.request;if(r.method!='GET'||new URL(r.url).origin!=location.origin)return;
