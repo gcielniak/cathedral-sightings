@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Lincoln Cathedral sightings</title><meta name="robots" content="noindex"><meta name="theme-color" content="#13242e">
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.png"><link rel="apple-touch-icon" href="icon.png">
+<style>
+:root{color-scheme:light dark;--land:light-dark(#fbfbf2,#22343c);--near:light-dark(#fbfbf2,#5a747e);--bg:light-dark(#fbfbf2,#0d1c24);--ink:light-dark(#13242e,#e9f1ef);--soft:light-dark(#4d5f68,#a5b8bd);--line:light-dark(#d5d8cc,#2c434d);--water:light-dark(#4aa3c0,#5fb4cf);--road:light-dark(#a8551b,#c98a55);--view:light-dark(#d6127e,#ff4fa8);--halo:light-dark(#fbfbf2,#0d1c24);--yes:light-dark(#0b6b3a,#4fd08a);--no:light-dark(#13242e,#e9f1ef);--me:light-dark(#1258c9,#7db2ff)}
+*{box-sizing:border-box;min-width:0}html,body{height:100%}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif;display:flex;flex-direction:column;height:100dvh;overflow:hidden}
+#map{position:relative;flex:1 1 0;min-height:150px;background:var(--land);overflow:hidden}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+button,input{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--soft);border-radius:8px;min-height:44px;padding:6px 12px}button{cursor:pointer}
+:focus-visible{outline:3px solid var(--me);outline-offset:2px}
+#tools{position:absolute;right:10px;top:calc(10px + env(safe-area-inset-top));display:grid;gap:8px;justify-items:end}#tools button{min-width:44px;font-weight:600}
+#layer{position:absolute;left:10px;top:calc(10px + env(safe-area-inset-top))}
+#scale{position:absolute;left:12px;bottom:10px;font-size:13px;border:solid var(--ink);border-width:0 2px 2px;text-align:center;line-height:1.2;pointer-events:none}
+#load{position:absolute;left:10px;bottom:36px;background:var(--bg);padding:6px 12px;border-radius:6px}
+#sheet{flex:none;max-height:62dvh;overflow:auto;padding:14px 16px calc(14px + env(safe-area-inset-bottom));border-top:1px solid var(--line)}
+h1{font-size:21px;line-height:1.2;margin:0 0 4px}h2{font-size:18px;margin:0 0 6px}p{margin:0 0 10px}.s{font-size:14.5px;color:var(--soft)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}.big{min-height:64px;font-size:18px;font-weight:700}
+#yes,#start{background:var(--yes);border-color:var(--yes);color:var(--bg)}#no{border:2px solid var(--no)}#start{width:100%}
+button:disabled{opacity:.45;cursor:default}
+#tags{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}#tags button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+#note{width:100%;margin-bottom:10px}#open{width:100%;margin-top:10px}
+#list{list-style:none;margin:0 0 12px;padding:0}#list li{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center;border-top:1px solid var(--line);padding:8px 0}#list b{display:block}
+#msg:not(:empty){margin:10px 0 0;font-weight:600}a{color:inherit}
+@media(min-width:820px){body{flex-direction:row}#sheet{width:380px;max-height:none;border-top:0;border-left:1px solid var(--line)}}
+</style></head><body>
+<div id="map"><canvas id="c" aria-label="Map of places predicted to see the top of Lincoln Cathedral, with your position and reports"></canvas>
+<button id="layer" aria-pressed="true">Hide prediction</button>
+<div id="tools"><button id="zi" aria-label="Zoom in">+</button><button id="zo" aria-label="Zoom out">−</button><button id="me">Me</button></div>
+<div id="scale"></div><div id="load" role="status">Loading map</div></div>
+<main id="sheet">
+<section id="ask"><h1>Can you see the top of the central tower?</h1>
+<p class="s" id="pos" role="status">Turn on GPS to see where you are on the map.</p>
+<button id="start" class="big">Turn on GPS</button>
+<div class="two" id="btns" hidden><button id="yes" class="big">I can see it</button><button id="no" class="big">I can’t</button></div>
+<button id="open">Reports</button></section>
+<section id="after" hidden><h2 id="at"></h2><p class="s" id="ad"></p><p class="s">Anything to add? This is optional.</p><div id="tags"></div>
+<input id="note" maxlength="200" placeholder="Note" aria-label="Note"><div class="two"><button id="undo">Remove report</button><button id="done"><b>Done</b></button></div></section>
+<section id="all" hidden><h2>Reports</h2><p class="s" id="sum"></p><div class="two" style="margin-bottom:12px"><button id="send"><b>Send reports</b></button><button id="back">Back</button></div><ul id="list"></ul>
+<p class="s">Reports are kept only in this browser on this phone until you send them. Clearing the browser’s data deletes them.</p>
+<p class="s">The map treats trees as solid, assumes clear air, and uses a laser survey flown mostly between 2016 and 2022. A view on the map does not mean public access.</p>
+<p class="s">Heights: Environment Agency LiDAR, © Environment Agency copyright and/or database right 2022, <a href="https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/">Open Government Licence v3.0</a>. Roads, rivers and places: © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, <a href="https://docs.overturemaps.org/attribution/">Overture Maps Foundation</a>.</p></section>
+<p id="msg" role="status"></p></main>
+<script src="app.js"></script></body></html>
